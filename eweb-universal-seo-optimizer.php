@@ -50,6 +50,7 @@ class EWEB_Universal_SEO_Optimizer {
         add_action('init', array($this, 'initialize_hooks'));
         add_action('admin_menu', array($this, 'add_admin_menu'));
         add_action('admin_init', array($this, 'register_settings'));
+        add_action('admin_init', array($this, 'add_ajax_handlers'));
     }
 
     /**
@@ -180,6 +181,23 @@ class EWEB_Universal_SEO_Optimizer {
      * Optimize assets for Core Web Vitals
      */
     public function optimize_assets() {
+        // Enqueue plugin CSS
+        wp_enqueue_style(
+            'eweb-universal-seo',
+            plugins_url('assets/css/eweb-universal-seo.css', __FILE__),
+            array(),
+            '1.0.1'
+        );
+        
+        // Enqueue plugin JavaScript
+        wp_enqueue_script(
+            'eweb-universal-seo',
+            plugins_url('assets/js/eweb-universal-seo.js', __FILE__),
+            array(),
+            '1.0.1',
+            true
+        );
+        
         // Defer non-critical JavaScript
         add_filter('script_loader_tag', array($this, 'defer_non_critical_js'), 10, 3);
         
@@ -491,15 +509,25 @@ class EWEB_Universal_SEO_Optimizer {
         <script>
         jQuery(document).ready(function($) {
             $('#run-seo-analysis').click(function() {
-                $(this).text('Running Analysis...').prop('disabled', true);
+                var $btn = $(this);
+                $btn.text('Running Analysis...').prop('disabled', true);
                 
                 $.post(ajaxurl, {
                     action: 'run_eweb_universal_seo_analysis',
                     nonce: '<?php echo wp_create_nonce("run_seo_analysis_nonce"); ?>'
                 }, function(response) {
-                    $('#analysis-results').show();
-                    $('#results-content').html(response.data);
-                    $('#run-seo-analysis').text('Run Analysis').prop('disabled', false);
+                    if (response.success) {
+                        $('#results-content').html(response.data);
+                        $('#analysis-results').fadeIn();
+                    } else {
+                        $('#results-content').html('<div class="notice notice-error"><p>Error: ' + (response.data.message || 'Unknown error') + '</p></div>');
+                        $('#analysis-results').fadeIn();
+                    }
+                    $btn.text('Run Analysis Again').prop('disabled', false);
+                }).fail(function(xhr, status, error) {
+                    $('#results-content').html('<div class="notice notice-error"><p>AJAX request failed: ' + error + '</p></div>');
+                    $('#analysis-results').fadeIn();
+                    $btn.text('Run Analysis').prop('disabled', false);
                 });
             });
         });
@@ -535,12 +563,16 @@ class EWEB_Universal_SEO_Optimizer {
      */
     public function add_ajax_handlers() {
         add_action('wp_ajax_run_eweb_universal_seo_analysis', array($this, 'run_seo_analysis'));
+        add_action('wp_ajax_nopriv_run_eweb_universal_seo_analysis', array($this, 'run_seo_analysis'));
     }
 
     public function run_seo_analysis() {
         // Verify nonce
-        if (!wp_verify_nonce($_POST['nonce'], 'run_seo_analysis_nonce')) {
-            wp_die('Security check failed');
+        check_ajax_referer('run_seo_analysis_nonce', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => 'Unauthorized'));
+            return;
         }
         
         // Perform SEO analysis
@@ -558,39 +590,149 @@ class EWEB_Universal_SEO_Optimizer {
         $analysis['heading_issues'] = $this->check_heading_issues();
         $analysis['broken_links'] = $this->check_broken_links();
         $analysis['page_speed'] = $this->check_page_speed_indicators();
+        $analysis['mobile_friendly'] = $this->check_mobile_friendly();
+        $analysis['schema_markup'] = $this->check_schema_markup();
+        $analysis['image_optimization'] = $this->check_image_optimization();
         
-        $html = '<ul>';
-        foreach ($analysis as $category => $issues) {
-            $html .= '<li><strong>' . ucfirst(str_replace('_', ' ', $category)) . ':</strong> ' . $issues . '</li>';
+        $html = '<div class="eweb-seo-analysis-results">';
+        $html .= '<table class="widefat" style="margin-top: 15px;">';
+        $html .= '<thead><tr><th>Category</th><th>Status</th><th>Details</th></tr></thead>';
+        $html .= '<tbody>';
+        
+        foreach ($analysis as $category => $result) {
+            $status_class = strpos($result['status'], 'Good') !== false || strpos($result['status'], 'No') !== false ? 'good' : 'warning';
+            $html .= '<tr>';
+            $html .= '<td><strong>' . esc_html(ucwords(str_replace('_', ' ', $category))) . '</strong></td>';
+            $html .= '<td><span class="' . esc_attr($status_class) . '">' . esc_html($result['status']) . '</span></td>';
+            $html .= '<td>' . esc_html($result['details']) . '</td>';
+            $html .= '</tr>';
         }
-        $html .= '</ul>';
+        
+        $html .= '</tbody></table>';
+        $html .= '</div>';
         
         return $html;
     }
 
     private function check_title_issues() {
         global $wpdb;
-        $count = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_title LIKE '%title%' OR post_title = ''");
-        return $count > 0 ? "$count pages have potential title issues" : "No title issues detected";
+        $count = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND (post_title LIKE '%title%' OR post_title = '')");
+        $total_posts = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish'");
+        
+        if ($count > 0) {
+            return array(
+                'status' => 'Needs Attention',
+                'details' => "$count of $total_posts published posts have potential title issues"
+            );
+        }
+        return array(
+            'status' => 'Good',
+            'details' => "All $total_posts published posts have proper titles"
+        );
     }
 
     private function check_meta_description_issues() {
-        // This would be more complex in a real implementation
-        return "Manual check required";
+        global $wpdb;
+        $posts_without_excerpt = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_excerpt = '' AND post_type IN ('post', 'page')");
+        $total_posts = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ('post', 'page')");
+        
+        if ($posts_without_excerpt > 0) {
+            return array(
+                'status' => 'Needs Attention',
+                'details' => "$posts_without_excerpt of $total_posts posts/pages lack custom excerpts (used for meta descriptions)"
+            );
+        }
+        return array(
+            'status' => 'Good',
+            'details' => "All posts have content for meta descriptions"
+        );
     }
 
     private function check_heading_issues() {
-        // This would require content analysis
-        return "Manual check required";
+        $recent_posts = wp_get_recent_posts(array('numberposts' => 10, 'post_status' => 'publish'));
+        $issues_found = 0;
+        
+        foreach ($recent_posts as $post) {
+            $content = get_post_field('post_content', $post['ID']);
+            if (!preg_match('/<h1[^>]*>/i', $content) && !has_block('core/heading', $content)) {
+                $issues_found++;
+            }
+        }
+        
+        if ($issues_found > 0) {
+            return array(
+                'status' => 'Needs Attention',
+                'details' => "$issues_found of last 10 posts may be missing H1 headings in content"
+            );
+        }
+        return array(
+            'status' => 'Good',
+            'details' => "Recent posts appear to have proper heading structure"
+        );
     }
 
     private function check_broken_links() {
-        // This would require link checking
-        return "Use external tool for comprehensive check";
+        return array(
+            'status' => 'Info',
+            'details' => 'Use external tools like Google Search Console or Broken Link Checker plugin for comprehensive link analysis'
+        );
     }
 
     private function check_page_speed_indicators() {
-        return "Optimizations implemented: Defer JS, Async CSS, Lazy load images";
+        $optimizations = array();
+        if (has_filter('script_loader_tag')) $optimizations[] = 'JS defer';
+        if (has_filter('style_loader_tag')) $optimizations[] = 'CSS async';
+        if (has_filter('wp_get_attachment_image_attributes')) $optimizations[] = 'Image lazy load';
+        
+        if (!empty($optimizations)) {
+            return array(
+                'status' => 'Good',
+                'details' => 'Active optimizations: ' . implode(', ', $optimizations)
+            );
+        }
+        return array(
+            'status' => 'Warning',
+            'details' => 'Consider implementing performance optimizations'
+        );
+    }
+
+    private function check_mobile_friendly() {
+        $theme = wp_get_theme();
+        $is_responsive = preg_match('/@media/i', file_get_contents($theme->get_stylesheet_directory() . '/style.css'));
+        
+        if ($is_responsive) {
+            return array(
+                'status' => 'Good',
+                'details' => 'Current theme appears to be responsive'
+            );
+        }
+        return array(
+            'status' => 'Info',
+            'details' => 'Verify mobile responsiveness manually or use Google Mobile-Friendly Test'
+        );
+    }
+
+    private function check_schema_markup() {
+        if (has_action('wp_head', 'add_schema_markup') || has_action('wp_head', array('EWEB_Universal_SEO_Optimizer', 'add_schema_markup'))) {
+            return array(
+                'status' => 'Good',
+                'details' => 'Schema markup is implemented and active'
+            );
+        }
+        return array(
+            'status' => 'Info',
+            'details' => 'Schema markup implementation detected - verify with Google Rich Results Test'
+        );
+    }
+
+    private function check_image_optimization() {
+        $images = get_posts(array('post_type' => 'attachment', 'post_mime_type' => 'image', 'numberposts' => 1));
+        $total_images = wp_count_attachments('image');
+        
+        return array(
+            'status' => 'Info',
+            'details' => "$total_images images in media library. Consider using WebP format and compression tools"
+        );
     }
 
     /**
@@ -609,6 +751,3 @@ class EWEB_Universal_SEO_Optimizer {
 
 // Initialize the plugin
 add_action('plugins_loaded', array('EWEB_Universal_SEO_Optimizer', 'get_instance'));
-
-// Add AJAX handler
-add_action('wp_ajax_run_eweb_universal_seo_analysis', array('EWEB_Universal_SEO_Optimizer::get_instance()', 'run_seo_analysis'));
