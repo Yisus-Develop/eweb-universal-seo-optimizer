@@ -37,11 +37,11 @@ if ( ! class_exists( 'EWEB_GitHub_Updater' ) ) {
 
 			$remote = $this->get_github_data();
 
-			if ( $remote && isset($transient->checked[$this->basename]) && version_compare( $transient->checked[$this->basename], $remote->tag_name, "<" ) ) {
+			if ( $remote && isset($transient->checked[$this->basename]) && version_compare( $transient->checked[$this->basename], ltrim( $remote->tag_name, 'vV' ), '<' ) ) {
 				$res = new stdClass();
 				$res->slug        = $this->github_repo;
 				$res->plugin      = $this->basename;
-				$res->new_version = $remote->tag_name;
+				$res->new_version = ltrim( $remote->tag_name, 'vV' );
 				$res->package     = $remote->zipball_url;
 				$res->url         = "https://github.com/" . $this->github_user . "/" . $this->github_repo;
 
@@ -61,7 +61,7 @@ if ( ! class_exists( 'EWEB_GitHub_Updater' ) ) {
 				$res = new stdClass();
 				$res->name           = "EWEB Suite Plugin";
 				$res->slug           = $this->github_repo;
-				$res->version        = $remote->tag_name;
+				$res->version        = ltrim( $remote->tag_name, 'vV' );
 				$res->author         = "Yisus Develop";
 				$res->homepage       = "https://enlaweb.co/";
 				$res->download_link  = $remote->zipball_url;
@@ -78,7 +78,7 @@ if ( ! class_exists( 'EWEB_GitHub_Updater' ) ) {
 				$res->sections = [
 					"description"  => "High-fidelity professional plugin developed by **Yisus Develop**. Part of the EWEB Plugin Suite, optimized for performance and security.",
 					"installation" => "1. Upload the plugin folder to /wp-content/plugins/\n2. Activate the plugin through the Plugins menu in WordPress.",
-					"changelog"    => "v" . $remote->tag_name . " - Stable release and visual identity update.",
+					"changelog"    => $remote->tag_name . " - Stable release and visual identity update.",
 				];
 
 				return $res;
