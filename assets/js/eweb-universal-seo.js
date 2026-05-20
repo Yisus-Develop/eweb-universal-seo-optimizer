@@ -6,12 +6,12 @@
 (function() {
     'use strict';
 
-    // Initialize Mars Challenge SEO features
-    function MarsChallengeSEO() {
+    // Initialize EWEB Universal SEO features
+    function EWEBUniversalSEO() {
         this.init();
     }
 
-    MarsChallengeSEO.prototype = {
+    EWEBUniversalSEO.prototype = {
         init: function() {
             this.optimizeImages();
             this.trackingOptimizations();
@@ -71,12 +71,12 @@
     // Initialize when DOM is ready
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function() {
-            new MarsChallengeSEO();
+            new EWEBUniversalSEO();
         });
     } else {
-        new MarsChallengeSEO();
+        new EWEBUniversalSEO();
     }
 
     // Export for potential external use
-    window.MarsChallengeSEO = MarsChallengeSEO;
+    window.EWEBUniversalSEO = EWEBUniversalSEO;
 })();
